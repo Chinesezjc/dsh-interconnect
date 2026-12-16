@@ -11,9 +11,8 @@
  * existing `Agent` method, which is exactly the pair `(inbox target, wakeup)`:
  * - `followup` — `next-turn` + wake: the message becomes its own turn, queued
  *   behind whatever the agent is currently doing.
- * - `steer` — `next-step` + wake: the message cuts into the nearest step
- *   boundary of a running turn instead of waiting for that turn to finish; an
- *   idle agent starts a turn.
+ * - `steer` — requests `next-step` + wake. If the current activity was canceled
+ *   but has not finished, the host queues the message for the next turn.
  * - `inject` — `next-step`, no wake: seeds model-facing context without waking
  *   an idle agent, so it can sit unread until something else wakes it.
  */
@@ -114,8 +113,8 @@ export interface SendPayload {
 export type SendFailure = 'session-not-live' | 'unreachable' | 'resume-refused' | 'resume-failed' | 'session-owned-by-subagent' | 'message-too-large' | 'peer-not-configured' | 'no-sender-known'
 
 /**
- * Business result of a `send` endpoint call: either the target session was
- * reached, with the mode actually used, or it was not, with the reason. The
+ * Business result of a `send` endpoint call: either the receiver accepted the
+ * message, optionally reporting a delivery mode, or delivery failed with a reason. The
  * `delivered` discriminant is the same one the wire result schema carries, so a
  * failure never also reports a delivery mode.
  */
@@ -126,8 +125,10 @@ export type SendResult =
     /** Echoed receiver instance id (diagnostic; never trusted for routing). */
     readonly instance: string
     /**
-     * The mode actually used, so a sender can tell whether its requested override
-     * took effect.
+     * Mode reported by the receiver. Immediately after `steer`, a receiver
+     * that finds the submitted message ID in `nextTurn` reports `followup`.
+     * The message is already queued; callers must not retry it. Older receivers
+     * may report `steer` for the same placement.
      */
     readonly delivery?: DeliveryMode
   }

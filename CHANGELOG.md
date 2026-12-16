@@ -2,6 +2,10 @@
 
 本文件记录 dsh-interconnect 的版本演进。每次变更按时间倒序追加，说明 WHAT（改了什么）与 WHY（为什么），不变更的细节留在 README / commit 正文。
 
+## 未发布
+
+- 修复 [#12](https://github.com/Chinesezjc/dsh-interconnect/issues/12)：目标活动已取消但尚未结束时，DSH 可能把 `steer` 消息排到下一轮。接收方检测到该消息在 `next-turn` 队列中时，发送和回复工具均显示 `via followup`；消息只投递一次。
+
 ## 0.17.0（2026-11-09）
 
 新增 `interconnect_pair`：两端用一次性 code 交换 `instanceId` 和 origin，不再手写 `peers`、复制

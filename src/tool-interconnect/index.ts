@@ -126,11 +126,10 @@ export function apply(ctx: Context): void {
       delivery: {
         type: 'string',
         enum: ['followup', 'steer', 'inject'],
-        description: 'How the message reaches the target agent. `followup` queues it as its own turn '
-          + 'behind whatever that agent is doing now. `steer` cuts into the nearest step boundary of a '
-          + 'running turn, so an urgent message does not wait for that turn to end. `inject` seeds '
-          + 'context without waking an idle agent, so it may sit unread. Omit to use the receiver\'s '
-          + 'configured default.',
+        description: 'Omit to use the receiver\'s default. `followup` queues a separate turn. '
+          + '`steer` requests delivery at the next step of the current turn. If the receiver queues '
+          + 'the message for the next turn instead, `via followup` means success; do not resend. '
+          + 'Older receivers may report `steer` instead. `inject` adds context without waking an idle agent.',
       },
       resume: {
         type: 'boolean',
@@ -575,8 +574,8 @@ export function apply(ctx: Context): void {
       delivery: {
         type: 'string',
         enum: ['followup', 'steer', 'inject'],
-        description: 'How the reply reaches the target agent, as in interconnect_send. Omit to use '
-          + "the receiver's configured default.",
+        description: 'Same modes as interconnect_send; omit to use the receiver\'s default. '
+          + 'After `steer`, `via followup` means the reply is queued for the next turn; do not resend.',
       },
       resume: {
         type: 'boolean',

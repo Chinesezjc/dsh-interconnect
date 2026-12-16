@@ -645,6 +645,21 @@ describe('tool-interconnect rendering', () => {
     await dispose()
   })
 
+  it.each([
+    ['interconnect_send', 'delivered to'],
+    ['interconnect_reply', 'replied to'],
+  ] as const)('renders the effective mode for a downgraded steer in %s', async (name, verb) => {
+    const { ctx, dispose } = await mounted(fakeInterconnect())
+    const args = name === 'interconnect_send'
+      ? { instanceId: 'peer', sessionId: 'sess-1', text: 'hi', delivery: 'steer' }
+      : { text: 'hi', delivery: 'steer' }
+    const receipt = { delivered: true, instance: 'peer', delivery: 'followup' }
+    expect(ctx.tools.get(name)!.output.render(args, receipt)).toEqual([
+      { type: 'text', text: `${verb} peer via followup` },
+    ])
+    await dispose()
+  })
+
   it('renders ping reachable and a silent configured peer distinctly', async () => {
     const { ctx, dispose } = await mounted(fakeInterconnect())
     const tool = ctx.tools.get('interconnect_ping')!
