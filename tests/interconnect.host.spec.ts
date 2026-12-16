@@ -2793,6 +2793,20 @@ describe('self peer origin', () => {
     // WebServer with port 0, the configuration DSH Desktop starts with, so a
     // regression in how the port is read cannot hide behind a fake getter.
     const ctx = new Context()
+    // Hosts with upgrade admission require a live Peer before dispatching to
+    // the route's own bearer check. Older WebServers do not emit this event.
+    ctx.events.on('webserver/authorize', (request: {
+      transport: string; url: URL; headers: Headers | IncomingMessage['headers']; signal: AbortSignal
+    }) => {
+      if (request.transport !== 'upgrade' || request.url.pathname !== '/interconnect/link') return undefined
+      if (request.headers instanceof Headers || request.headers.authorization !== 'Bearer secret') {
+        return { kind: 'deny', status: 401 }
+      }
+      return { kind: 'allow', peer: {
+        id: 'real-self-test', ctx, principal: { kind: 'owner' }, signal: request.signal,
+        interactions: 'none', async dispose() {},
+      } }
+    })
     const web = ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
     await web.await()
     const port = ctx.webServer.port

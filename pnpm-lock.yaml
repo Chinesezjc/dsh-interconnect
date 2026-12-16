@@ -32,6 +32,9 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: link:../dsh/packages/core/session
         version: link:../dsh/packages/core/session
+      '@deepseek-ai/dsh-session-projection':
+        specifier: link:../dsh/packages/session/session-projection
+        version: link:../dsh/packages/session/session-projection
       '@deepseek-ai/dsh-skill':
         specifier: link:../dsh/packages/skill/skill
         version: link:../dsh/packages/skill/skill

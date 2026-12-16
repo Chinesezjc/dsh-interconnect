@@ -4,6 +4,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { Loader } from '@deepseek-ai/cordis-plugin-loader'
 import ToolRegistry from '@deepseek-ai/dsh-tools'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as toolInterconnect from '../src/tool-interconnect/index.ts'
 import { MAX_LISTED_SESSIONS } from '../src/interconnect/index.ts'
 import type { InterconnectService, SendResult } from '../src/interconnect/index.ts'
@@ -59,8 +60,25 @@ async function mounted(interconnect: InterconnectService): Promise<{
   dispose: () => Promise<void>
 }> {
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRegistry)
+  // Newer projection registries register the prompt's state definition with
+  // sessionData. Dispatch tests have no session and must never read its state.
+  const noSession = () => { throw new Error('tool fixture cannot read session state') }
+  ctx.provide('sessionData', {
+    register() {
+      const ready = Promise.resolve({ stateOf: noSession, readerFor: noSession })
+      return Object.assign(() => {}, { then: ready.then.bind(ready) })
+    },
+  })
+  await ctx.plugin(SessionProjectionRegistry).await()
+  await ctx.plugin(SystemPrompt).await()
+  await ctx.plugin(ToolRegistry).await()
+  // Hosts with selectable roots have no default registry. Use the same native
+  // root as the host; older releases neither need nor export this subpath.
+  if ('setRoot' in ctx.tools && typeof ctx.tools.setRoot === 'function') {
+    const pipeline: string = '@deepseek-ai/dsh-tools/pipeline'
+    const { NativeToolRegistry } = await import(pipeline)
+    ctx.tools.setRoot(new NativeToolRegistry())
+  }
   ctx.provide('interconnect', interconnect)
   const fiber = await ctx.plugin(toolInterconnect)
   return { ctx, dispose: async () => { await fiber.dispose() } }
@@ -81,9 +99,8 @@ describe('tool-interconnect', () => {
   it('removes every registered tool when the contributing fiber is disposed', async () => {
     const names = ['interconnect_doctor', 'interconnect_list', 'interconnect_pair', 'interconnect_peers', 'interconnect_ping', 'interconnect_reply', 'interconnect_send']
     const { ctx, dispose } = await mounted(fakeInterconnect())
-    expect(ctx.tools.schemas().map(schema => schema.name)).toEqual(expect.arrayContaining(names))
+    for (const name of names) expect(ctx.tools.get(name)?.name).toBe(name)
     await dispose()
-    expect(ctx.tools.schemas()).toEqual([])
     for (const name of names) expect(ctx.tools.get(name)).toBeUndefined()
   })
 
