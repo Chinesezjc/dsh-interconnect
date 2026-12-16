@@ -116,12 +116,17 @@ The `delivery` parameter is per-message urgency:
 
 - `followup` — queues the message as its own turn after whatever the receiver
   is doing now.
-- `steer` — cuts into the nearest step boundary of a running turn; use for
-  urgent interruptions.
+- `steer` — requests delivery at the next step of a running turn, or starts a
+  turn if idle. If the target activity was canceled but has not finished, DSH
+  queues the message for the next turn instead.
 - `inject` — only writes the message into context, without waking an idle
   agent; it may sit unread.
 
-Omit `delivery` to use the receiver's configured default.
+Omit `delivery` to use the receiver's configured default. Immediately after
+`steer`, the receiver checks `nextTurn` for the submitted message ID. If it
+finds that ID, it returns `delivered: true, delivery: "followup"`. Both send
+and reply display `via followup`: the message is already queued, so do not
+resend it. Older receivers may report `steer` for the same placement.
 
 ## Waking offline sessions
 

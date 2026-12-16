@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { AddressInfo } from 'node:net'
 import WebServer, { type WebUpgradeRoute } from '@deepseek-ai/dsh-host-webserver'
 import type { CredentialProvider, CredentialRef } from '@deepseek-ai/dsh-credentials'
-import type { MessageSource } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, type MessageSource, type UserMessage } from '@deepseek-ai/dsh-llm'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type { Agent, SessionStartSource } from '@deepseek-ai/dsh-agent'
@@ -109,6 +109,7 @@ function fakeAgents(
     return {
       id,
       session: { id, header },
+      inbox: { nextTurn: [], nextStep: [] },
       followup: record('followup'),
       steer: record('steer'),
       inject: record('inject'),
@@ -137,6 +138,15 @@ function fakeAgents(
       }) as unknown as Agent)
     },
   }
+}
+
+/** Agent whose steer implementation queues a copy of the submitted message at the chosen boundary. */
+function steerAgent(id: string, queue: 'nextStep' | 'nextTurn', nextTurn: UserMessage[] = []) {
+  const inbox = { nextTurn, nextStep: [] as UserMessage[] }
+  const steer = vi.fn((message: UserMessage) => { inbox[queue].push(structuredClone(message)) })
+  const agent = { id, session: { id, header: {} }, inbox, steer, followup: vi.fn(), inject: vi.fn() }
+  const agents = { get: (sessionId: string) => sessionId === id ? agent as unknown as Agent : undefined, list: () => [] }
+  return { agent, agents }
 }
 
 /** Deliver one inbound `msg` frame over a fake socket and return the frames the service wrote. */
@@ -538,7 +548,8 @@ describe('interconnect over real WS links', () => {
     const a = await mounted('secret', new Set(['A-sess']), {}, 'followup', true, 'inst-a')
     const aServ = await serveUpgrade(a.upgrades)
     const aUrl = `http://127.0.0.1:${String(aServ.port)}`
-    const b = await mounted('secret', new Set(['B-sess']), { 'inst-a': aUrl }, 'followup', true, 'inst-b')
+    const { agent, agents } = steerAgent('B-sess', 'nextTurn')
+    const b = await mounted('secret', new Set(['B-sess']), { 'inst-a': aUrl }, 'followup', true, 'inst-b', { agents })
     const bServ = await serveUpgrade(b.upgrades)
     const bUrl = `http://127.0.0.1:${String(bServ.port)}`
     linkRoute(a.ctx.interconnect, 'inst-b', bUrl) // A links back to B
@@ -551,12 +562,12 @@ describe('interconnect over real WS links', () => {
         text: 'hi A',
         sender: b.ctx.interconnect.selfSender('B-sess'),
       })
-      expect(sent.delivered).toBe(true)
+      expect(sent).toEqual({ delivered: true, instance: 'inst-a', delivery: 'followup' })
       // A received "hi A"; A's senders recorded B. A replies back to B.
       expect(a.deliveries.get('A-sess')).toEqual(['hi A'])
-      const replied = await a.ctx.interconnect.reply({ sessionId: 'A-sess', text: 'hi B' })
-      expect(replied.delivered).toBe(true)
-      expect(b.deliveries.get('B-sess')).toEqual(['hi B'])
+      const replied = await a.ctx.interconnect.reply({ sessionId: 'A-sess', text: 'hi B', delivery: 'steer' })
+      expect(replied).toEqual({ delivered: true, instance: 'inst-b', delivery: 'followup' })
+      expect(agent.inbox.nextTurn.map(message => message.content)).toEqual([[{ type: 'text', text: 'hi B' }]])
     } finally {
       await b.dispose()
       await bServ.close()
@@ -913,6 +924,28 @@ describe('interconnect heartbeat sweep', () => {
 })
 
 describe('interconnect delivery modes and wake', () => {
+  it.each([
+    { requested: 'steer', configured: 'followup', queue: 'nextTurn', expected: 'followup' },
+    { requested: undefined, configured: 'steer', queue: 'nextTurn', expected: 'followup' },
+    { requested: 'steer', configured: 'followup', queue: 'nextStep', expected: 'steer' },
+  ] as const)('reports $expected for a $queue steer (requested: $requested, configured: $configured)', async ({ requested, configured, queue, expected }) => {
+    const text = 'urgent update'
+    const previous = createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] })
+    const { agent, agents } = steerAgent(SESSION_ID, queue, [previous])
+    const receiver = await mounted('secret', new Set([SESSION_ID]), {}, configured, true, 'test-instance', { agents })
+    try {
+      const frames = await deliverInbound(receiver.service, { kind: 'send', sessionId: SESSION_ID, text, delivery: requested })
+      expect(agent.steer).toHaveBeenCalledTimes(1)
+      expect(agent.followup).not.toHaveBeenCalled()
+      expect(agent.inject).not.toHaveBeenCalled()
+      expect(frames).toEqual([{
+        type: 'msg-result', reqId: 'w-1', result: { delivered: true, instance: 'test-instance', delivery: expected },
+      }])
+    } finally {
+      await receiver.dispose()
+    }
+  })
+
   it('delivers with steer and inject modes when the sender asks', async () => {
     const { upgrades, methods, dispose } = await mounted('secret', new Set([SESSION_ID]))
     const { port, close } = await serveUpgrade(upgrades)
@@ -2760,6 +2793,20 @@ describe('self peer origin', () => {
     // WebServer with port 0, the configuration DSH Desktop starts with, so a
     // regression in how the port is read cannot hide behind a fake getter.
     const ctx = new Context()
+    // Hosts with upgrade admission require a live Peer before dispatching to
+    // the route's own bearer check. Older WebServers do not emit this event.
+    ctx.events.on('webserver/authorize', (request: {
+      transport: string; url: URL; headers: Headers | IncomingMessage['headers']; signal: AbortSignal
+    }) => {
+      if (request.transport !== 'upgrade' || request.url.pathname !== '/interconnect/link') return undefined
+      if (request.headers instanceof Headers || request.headers.authorization !== 'Bearer secret') {
+        return { kind: 'deny', status: 401 }
+      }
+      return { kind: 'allow', peer: {
+        id: 'real-self-test', ctx, principal: { kind: 'owner' }, signal: request.signal,
+        interactions: 'none', async dispose() {},
+      } }
+    })
     const web = ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
     await web.await()
     const port = ctx.webServer.port

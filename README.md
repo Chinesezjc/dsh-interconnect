@@ -301,12 +301,13 @@ Host 自己的 resume 路径对同一个 session 报 `SessionFormatUnsupportedEr
 | 模式 | inbox target | 唤醒 | 行为 |
 |---|---|---|---|
 | `followup` | `next-turn` | 是 | 排队成独立一轮，等接收方当前那轮结束 |
-| `steer` | `next-step` | 是 | 插进运行中那轮的最近 step 边界，不等整轮结束；接收方 idle 时起新一轮 |
+| `steer` | 请求 `next-step` | 是 | 在运行中那轮的下一个 step 处理；空闲时启动一轮。若目标活动已取消但尚未结束，核心会将消息排入下一轮 |
 | `inject` | `next-step` | 否 | 只写入上下文，不唤醒 idle 的 agent，可能一直不被读到 |
 
-紧急程度属于单条消息而非整条链路，所以发送方可以按消息覆盖接收方的默认模式；不带
-该字段时沿用接收方 `Config.delivery` 的配置。`SendResult.delivery` 回报实际生效的
-模式，发送方据此判断覆盖是否被采纳。
+发送方可以按消息指定模式；省略 `delivery` 时使用接收方的 `Config.delivery`。
+接收方调用 `steer` 后立即检查 `nextTurn` 队列。如果其中有刚提交的消息 ID，成功回执为
+`delivered: true, delivery: "followup"`，`interconnect_send` 和 `interconnect_reply` 都显示
+`via followup`。这条消息已排入下一轮，不要重发。旧版接收方在相同情况下仍可能返回 `steer`。
 
 ## 配置
 
