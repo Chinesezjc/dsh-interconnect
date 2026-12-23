@@ -1379,10 +1379,13 @@ export class InterconnectService extends Service {
     // receiver's configured default in force. The switch is exhaustive over
     // DeliveryMode so adding a mode fails the type check here instead of
     // silently falling through to `followup`.
-    const mode: DeliveryMode = payload.delivery ?? this.delivery
+    let mode: DeliveryMode = payload.delivery ?? this.delivery
     switch (mode) {
       case 'steer':
         agent.steer(message)
+        // While an aborted activity finishes, DSH queues new steering for the
+        // next turn. Check this message's ID before yielding to the driver.
+        if (agent.inbox.nextTurn.some(pending => pending.id === message.id)) mode = 'followup'
         break
       case 'inject':
         agent.inject(message)
