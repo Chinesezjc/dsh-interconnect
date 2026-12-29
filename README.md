@@ -157,6 +157,8 @@ ping 与 list 的答复还会按调用方问的 kind 校验形状，形状不符
 - **端口在每次拨号时重新读取**：webserver 比本插件晚激活、或还没开始监听时，链路保持 `down`
   并按退避重试，端口就绪后自动连上。`interconnect_peers` 在解析前把 origin 列显示为 `self`，
   解析后显示实际的 `http://127.0.0.1:<port>`。
+- **本机互联仍需令牌**。配置同名 `self` 且宿主以 HTTP 监听 `127.0.0.1` 时，`/interconnect/link`
+  升级请求无需浏览器登录。宿主仍检查请求来源，插件校验 `DSH_INTERCONNECT_TOKEN`。其他配置沿用宿主默认认证。
 - **没有 webserver 的部署**（headless profile）里这条链路保持 `down`，日志说明它是 self 路由
   且当前没有监听中的 webserver；`ping`/`send` 按「已配置但不可达」处理，不会得到
   `peer-not-configured`。

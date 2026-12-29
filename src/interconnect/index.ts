@@ -466,7 +466,13 @@ export class InterconnectService extends Service {
     // the fiber activates whenever a webserver is available, and headless
     // profiles simply never get one.
     ctx.inject(['webServer'], (webCtx) => {
-      webCtx.effect(() => webCtx.webServer.registerUpgrade(upgrade), 'interconnect: /interconnect/link websocket')
+      const { webServer } = webCtx
+      // The Desktop self dial has no browser Peer. On its loopback listener
+      // the host still checks the source and handleUpgrade requires the bearer.
+      const desktopSelf = config.peers?.[this.instanceId] === SELF_PEER_ORIGIN
+        && webServer.host === '127.0.0.1' && webServer.protocol === 'http:'
+      const route = desktopSelf ? { ...upgrade, auth: 'anonymous' as const } : upgrade
+      webCtx.effect(() => webServer.registerUpgrade(route), 'interconnect: /interconnect/link websocket')
     })
 
     // Liveness sweep: terminate sockets that stopped answering protocol pings.

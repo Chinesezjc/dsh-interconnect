@@ -2788,24 +2788,16 @@ describe('self peer origin', () => {
     }
   })
 
-  it('resolves the real webserver port and loops a send through its upgrade route', async () => {
+  it('loops a send through the real Desktop webserver without a browser Peer', async () => {
     // The fakes above pin the port contract; this case runs the actual
     // WebServer with port 0, the configuration DSH Desktop starts with, so a
     // regression in how the port is read cannot hide behind a fake getter.
     const ctx = new Context()
-    // Hosts with upgrade admission require a live Peer before dispatching to
-    // the route's own bearer check. Older WebServers do not emit this event.
-    ctx.events.on('webserver/authorize', (request: {
-      transport: string; url: URL; headers: Headers | IncomingMessage['headers']; signal: AbortSignal
-    }) => {
-      if (request.transport !== 'upgrade' || request.url.pathname !== '/interconnect/link') return undefined
-      if (request.headers instanceof Headers || request.headers.authorization !== 'Bearer secret') {
-        return { kind: 'deny', status: 401 }
-      }
-      return { kind: 'allow', peer: {
-        id: 'real-self-test', ctx, principal: { kind: 'owner' }, signal: request.signal,
-        interactions: 'none', async dispose() {},
-      } }
+    // Desktop has no browser session for the plugin's outbound dial. Only
+    // the interconnect handler can authenticate its bearer token.
+    ctx.on('webserver/authorize', (_request, policy) => {
+      if (policy === 'required') return { kind: 'deny', status: 401 }
+      return undefined
     })
     const web = ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
     await web.await()
@@ -2830,9 +2822,31 @@ describe('self peer origin', () => {
       const result = await ctx.interconnect.send({ instanceId: 'real-self', sessionId: 'R-sess', text: 'real loop' })
       expect(result).toEqual({ delivered: true, instance: 'real-self', delivery: 'followup' })
       expect(deliveries.get('R-sess')).toEqual(['real loop'])
+      const { waitOpen } = await dial(port!, 'wrong')
+      await expect(waitOpen).rejects.toThrow('401')
     } finally {
       await fiber.dispose()
       await web.dispose()
+    }
+  })
+
+  it.each([
+    ['127.0.0.1', 'http:', false],
+    ['192.0.2.1', 'http:', true],
+    ['127.0.0.1', 'https:', true],
+  ] as const)('keeps host admission on %s over %s with self=%s', async (host, protocol, self) => {
+    const ctx = new Context()
+    const upgrades: WebUpgradeRoute[] = []
+    ctx.provide('webServer', { ...fakeHttpServer(upgrades), host, protocol } as WebServer)
+    ctx.provide('agents', fakeAgents(new Map(), new Set()))
+    ctx.provide('credentials', fakeCredentials('secret') as CredentialProvider)
+    const fiber = ctx.plugin(InterconnectService, { instanceId: 'local', peers: self ? { local: 'self' } : {} })
+    await fiber.await()
+    try {
+      expect(upgrades).toHaveLength(1)
+      expect(upgrades[0]!.auth ?? 'required').toBe('required')
+    } finally {
+      await fiber.dispose()
     }
   })
 
