@@ -13,9 +13,10 @@ const fakeInterconnect = {
 
 async function mounted(): Promise<{ ctx: Context; dispose: () => Promise<void> }> {
   const ctx = new Context()
-  await ctx.plugin(SkillRegistry)
+  await ctx.plugin(SkillRegistry).await()
   ctx.provide('interconnect', fakeInterconnect)
-  const fiber = await ctx.plugin(skillInterconnect)
+  const fiber = ctx.plugin(skillInterconnect)
+  await fiber.await()
   return { ctx, dispose: async () => { await fiber.dispose() } }
 }
 

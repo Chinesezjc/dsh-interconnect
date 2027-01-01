@@ -80,7 +80,8 @@ async function mounted(interconnect: InterconnectService): Promise<{
     ctx.tools.setRoot(new NativeToolRegistry())
   }
   ctx.provide('interconnect', interconnect)
-  const fiber = await ctx.plugin(toolInterconnect)
+  const fiber = ctx.plugin(toolInterconnect)
+  await fiber.await()
   return { ctx, dispose: async () => { await fiber.dispose() } }
 }
 
