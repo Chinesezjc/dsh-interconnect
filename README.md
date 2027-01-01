@@ -454,6 +454,8 @@ config）：
 停在哪一步就回查哪一步：`unreachable`（`configured: true`）回查第 2、3 步（token、隧道）；
 `configured: false` / `peer-not-configured` 回查第 4 步（映射里没有这个 key）；链路一直 `down` 时，
 对端日志里对应的是 401/403，回查第 2 步（两侧 token 是否都有值且逐字节相同）。
+如果本机自连也返回 401，请将接收端插件升级到 0.17.2 或更新版本。宿主监听 `127.0.0.1` 或 `::1` 时，
+`/interconnect/link` 只需互联令牌，不需要浏览器登录凭据；其他监听地址仍执行宿主登录策略。
 
 ## 开发
 

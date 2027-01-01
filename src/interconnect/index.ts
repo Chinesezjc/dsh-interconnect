@@ -466,7 +466,13 @@ export class InterconnectService extends Service {
     // the fiber activates whenever a webserver is available, and headless
     // profiles simply never get one.
     ctx.inject(['webServer'], (webCtx) => {
-      webCtx.effect(() => webCtx.webServer.registerUpgrade(upgrade), 'interconnect: /interconnect/link websocket')
+      // Loopback peers (including SSH forwards) authenticate with the bearer
+      // in handleUpgrade, not a browser session. Keep host admission elsewhere.
+      const { host } = webCtx.webServer
+      const route = host === '127.0.0.1' || host === '::1'
+        ? { ...upgrade, auth: 'anonymous' as const }
+        : upgrade
+      webCtx.effect(() => webCtx.webServer.registerUpgrade(route), 'interconnect: /interconnect/link websocket')
     })
 
     // Liveness sweep: terminate sockets that stopped answering protocol pings.

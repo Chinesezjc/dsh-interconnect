@@ -421,9 +421,25 @@ describe('interconnect host half', () => {
   it('registers the /interconnect/link upgrade route and removes it with the fiber', async () => {
     const { upgrades, dispose } = await mounted('secret')
     expect(upgrades).toHaveLength(1)
-    expect(upgrades[0]).toMatchObject({ path: '/interconnect/link' })
+    expect(upgrades[0]).toMatchObject({ path: '/interconnect/link', auth: 'anonymous' })
     await dispose()
     expect(upgrades).toHaveLength(0)
+  })
+
+  it('preserves host admission on wildcard listeners', async () => {
+    const ctx = new Context()
+    const upgrades: WebUpgradeRoute[] = []
+    ctx.provide('webServer', { ...fakeHttpServer(upgrades), host: '0.0.0.0' } as WebServer)
+    ctx.provide('agents', fakeAgents(new Map(), new Set()))
+    ctx.provide('credentials', fakeCredentials('secret') as CredentialProvider)
+    const fiber = ctx.plugin(InterconnectService, { instanceId: 'public', requestTimeoutMs: 5000 })
+    await fiber.await()
+    try {
+      expect(upgrades).toHaveLength(1)
+      expect(upgrades[0]).not.toHaveProperty('auth')
+    } finally {
+      await fiber.dispose()
+    }
   })
 
   it('registers no HTTP prefix route when transport is WS-only', async () => {
@@ -2793,20 +2809,7 @@ describe('self peer origin', () => {
     // WebServer with port 0, the configuration DSH Desktop starts with, so a
     // regression in how the port is read cannot hide behind a fake getter.
     const ctx = new Context()
-    // Hosts with upgrade admission require a live Peer before dispatching to
-    // the route's own bearer check. Older WebServers do not emit this event.
-    ctx.events.on('webserver/authorize', (request: {
-      transport: string; url: URL; headers: Headers | IncomingMessage['headers']; signal: AbortSignal
-    }) => {
-      if (request.transport !== 'upgrade' || request.url.pathname !== '/interconnect/link') return undefined
-      if (request.headers instanceof Headers || request.headers.authorization !== 'Bearer secret') {
-        return { kind: 'deny', status: 401 }
-      }
-      return { kind: 'allow', peer: {
-        id: 'real-self-test', ctx, principal: { kind: 'owner' }, signal: request.signal,
-        interactions: 'none', async dispose() {},
-      } }
-    })
+    // A peer has an interconnect bearer, not a browser session.
     const web = ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
     await web.await()
     const port = ctx.webServer.port
@@ -2822,6 +2825,14 @@ describe('self peer origin', () => {
     await fiber.await()
     try {
       await awaitLink(ctx.interconnect, 'real-self', 5000)
+      for (const headers of [{}, { authorization: 'Bearer wrong' }]) {
+        const ws = new WebSocket(`ws://127.0.0.1:${port}/interconnect/link`, { headers })
+        try {
+          await expect(once(ws, 'open')).rejects.toThrow('Unexpected server response: 401')
+        } finally {
+          ws.terminate()
+        }
+      }
       expect(ctx.interconnect.peers()).toEqual([{
         instanceId: 'real-self',
         origin: `http://127.0.0.1:${String(port)}`,
